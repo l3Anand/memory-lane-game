@@ -10,18 +10,99 @@ const CONFIG = {
     },
   },
   audio: {
-    // Sine-wave progression; no music file or network request is needed.
-    chords: [
-      [174.61, 220.0, 261.63, 329.63],
-      [164.81, 196.0, 246.94, 293.66],
-      [146.83, 174.61, 220.0, 261.63],
-      [130.81, 164.81, 196.0, 246.94],
+    defaultStyle: "calm",
+    defaultVolume: 0.65,
+    // Every style and effect is synthesized locally with the Web Audio API.
+    styles: [
+      {
+        id: "calm",
+        name: "Calm",
+        mode: "chords",
+        stepMs: 4000,
+        chords: [
+          [174.61, 220.0, 261.63, 329.63],
+          [164.81, 196.0, 246.94, 293.66],
+          [146.83, 174.61, 220.0, 261.63],
+          [130.81, 164.81, 196.0, 246.94],
+        ],
+        oscillatorType: "sine",
+        attackSeconds: 0.8,
+        releaseSeconds: 3.8,
+        gain: 0.03,
+      },
+      {
+        id: "dreamy",
+        name: "Dreamy",
+        mode: "arpeggio",
+        stepMs: 760,
+        notes: [
+          261.63, 329.63, 392.0, 493.88, 392.0, 329.63,
+          293.66, 349.23, 440.0, 523.25, 440.0, 349.23,
+        ],
+        oscillatorType: "triangle",
+        attackSeconds: 0.025,
+        releaseSeconds: 0.62,
+        gain: 0.028,
+      },
+      {
+        id: "upbeat",
+        name: "Upbeat",
+        mode: "arpeggio",
+        stepMs: 430,
+        notes: [
+          261.63, 329.63, 392.0, 523.25, 392.0, 329.63,
+          293.66, 369.99, 440.0, 587.33, 440.0, 369.99,
+        ],
+        oscillatorType: "triangle",
+        attackSeconds: 0.012,
+        releaseSeconds: 0.34,
+        gain: 0.024,
+      },
     ],
-    chordDurationMs: 4000,
-    attackSeconds: 0.8,
-    releaseSeconds: 3.8,
-    voiceGain: 0.03,
-    outputGain: 0.65,
+    effects: {
+      jump: {
+        oscillatorType: "sine",
+        gain: 0.05,
+        attackSeconds: 0.012,
+        notes: [{
+          frequency: 330.0,
+          endFrequency: 520.0,
+          delaySeconds: 0,
+          durationSeconds: 0.16,
+        }],
+      },
+      collect: {
+        oscillatorType: "sine",
+        gain: 0.055,
+        attackSeconds: 0.012,
+        notes: [
+          { frequency: 659.25, delaySeconds: 0, durationSeconds: 0.17 },
+          { frequency: 880.0, delaySeconds: 0.075, durationSeconds: 0.19 },
+        ],
+      },
+      memory: {
+        oscillatorType: "sine",
+        gain: 0.05,
+        attackSeconds: 0.025,
+        notes: [
+          { frequency: 523.25, delaySeconds: 0, durationSeconds: 0.28 },
+          { frequency: 659.25, delaySeconds: 0.13, durationSeconds: 0.32 },
+          { frequency: 783.99, delaySeconds: 0.29, durationSeconds: 0.42 },
+        ],
+      },
+      finale: {
+        oscillatorType: "triangle",
+        gain: 0.045,
+        attackSeconds: 0.018,
+        notes: [
+          { frequency: 523.25, delaySeconds: 0, durationSeconds: 0.22 },
+          { frequency: 659.25, delaySeconds: 0.1, durationSeconds: 0.24 },
+          { frequency: 783.99, delaySeconds: 0.21, durationSeconds: 0.26 },
+          { frequency: 1046.5, delaySeconds: 0.32, durationSeconds: 0.28 },
+          { frequency: 1318.51, delaySeconds: 0.45, durationSeconds: 0.5 },
+        ],
+      },
+    },
   },
   // Hang these local photos like dim, softly blurred Polaroids along the fairy-light strings.
   // Add or remove entries freely; the drawn sunset Polaroids are the built-in fallback.
@@ -80,6 +161,9 @@ const CONFIG = {
   const memoryPhoto = document.getElementById("memory-photo");
   const memoryPhotoFallback = document.getElementById("memory-photo-fallback");
   const audioButton = document.getElementById("audio-toggle");
+  const musicStyleSelect = document.getElementById("music-style-select");
+  const musicVolumeControl = document.getElementById("music-volume");
+  const musicVolumeValue = document.getElementById("music-volume-value");
   const progress = document.getElementById("heart-progress");
   const progressFill = document.getElementById("heart-progress-fill");
   const memoryCount = document.getElementById("memory-count");
@@ -140,11 +224,17 @@ const CONFIG = {
   let musicUnavailable = false;
   let musicStatus = "";
   let musicStartPending = false;
+  let musicPaused = false;
+  let musicStyleId = CONFIG.audio.defaultStyle;
+  let audioVolume = CONFIG.audio.defaultVolume;
   let audioContext = null;
   let masterGain = null;
+  let musicGain = null;
+  let effectsGain = null;
   let musicTimer = null;
-  let chordIndex = 0;
-  const activeOscillators = new Set();
+  let musicStepIndex = 0;
+  const activeMusicOscillators = new Set();
+  const activeEffectOscillators = new Set();
   let confettiBuilt = false;
 
   const player = {
@@ -256,6 +346,10 @@ const CONFIG = {
     touchControls.inert = nextPhase !== "playing";
   }
 
+  function getMusicStyle() {
+    return CONFIG.audio.styles.find((style) => style.id === musicStyleId);
+  }
+
   function ensureAudioContext() {
     if (audioContext && audioContext.state !== "closed") return true;
 
@@ -266,17 +360,35 @@ const CONFIG = {
       return false;
     }
 
+    let createdContext = null;
     try {
-      audioContext = new AudioContextConstructor();
-      masterGain = audioContext.createGain();
-      masterGain.gain.value = 0;
-      masterGain.connect(audioContext.destination);
+      createdContext = new AudioContextConstructor();
+      const output = createdContext.createGain();
+      const musicOutput = createdContext.createGain();
+      const effectsOutput = createdContext.createGain();
+      output.gain.value = 0;
+      musicOutput.gain.value = 1;
+      effectsOutput.gain.value = 1;
+      musicOutput.connect(output);
+      effectsOutput.connect(output);
+      output.connect(createdContext.destination);
+      audioContext = createdContext;
+      masterGain = output;
+      musicGain = musicOutput;
+      effectsGain = effectsOutput;
       musicUnavailable = false;
       musicStatus = "";
       return true;
     } catch (error) {
+      if (createdContext && createdContext.state !== "closed") {
+        createdContext.close().catch((closeError) => {
+          console.error("Could not close the failed audio context", closeError);
+        });
+      }
       audioContext = null;
       masterGain = null;
+      musicGain = null;
+      effectsGain = null;
       musicUnavailable = true;
       musicStatus = "Web Audio could not be initialized";
       console.error(musicStatus, error);
@@ -284,35 +396,96 @@ const CONFIG = {
     }
   }
 
-  function scheduleMusicChord() {
-    if (musicMuted || !audioContext || !masterGain || audioContext.state !== "running") return;
+  function scheduleVoice({
+    frequency,
+    endFrequency,
+    startTime,
+    durationSeconds,
+    oscillatorType,
+    attackSeconds,
+    releaseSeconds,
+    gain,
+    destination,
+    activeVoices,
+  }) {
+    if (!audioContext || !destination || durationSeconds <= 0 || gain <= 0) return;
 
-    const now = audioContext.currentTime;
-    const chord = CONFIG.audio.chords[chordIndex % CONFIG.audio.chords.length];
-    chordIndex += 1;
+    const oscillator = audioContext.createOscillator();
+    const voiceGain = audioContext.createGain();
+    const endTime = startTime + durationSeconds;
+    oscillator.type = oscillatorType;
+    oscillator.frequency.setValueAtTime(frequency, startTime);
+    if (endFrequency) oscillator.frequency.exponentialRampToValueAtTime(endFrequency, endTime);
+    voiceGain.gain.setValueAtTime(0.0001, startTime);
+    voiceGain.gain.exponentialRampToValueAtTime(gain, startTime + attackSeconds);
+    voiceGain.gain.exponentialRampToValueAtTime(0.0001, Math.min(endTime, startTime + releaseSeconds));
+    oscillator.connect(voiceGain);
+    voiceGain.connect(destination);
+    oscillator.addEventListener("ended", () => {
+      oscillator.disconnect();
+      voiceGain.disconnect();
+      activeVoices.delete(oscillator);
+    }, { once: true });
+    activeVoices.add(oscillator);
+    oscillator.start(startTime);
+    oscillator.stop(endTime);
+  }
 
-    for (const frequency of chord) {
-      const oscillator = audioContext.createOscillator();
-      const voiceGain = audioContext.createGain();
-      oscillator.type = "sine";
-      oscillator.frequency.setValueAtTime(frequency, now);
-      voiceGain.gain.setValueAtTime(0.001, now);
-      voiceGain.gain.exponentialRampToValueAtTime(CONFIG.audio.voiceGain, now + CONFIG.audio.attackSeconds);
-      voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + CONFIG.audio.releaseSeconds);
-      oscillator.connect(voiceGain);
-      voiceGain.connect(masterGain);
-      oscillator.addEventListener("ended", () => {
-        oscillator.disconnect();
-        voiceGain.disconnect();
-        activeOscillators.delete(oscillator);
-      }, { once: true });
-      activeOscillators.add(oscillator);
-      oscillator.start(now);
-      oscillator.stop(now + CONFIG.audio.chordDurationMs / 1000);
+  function scheduleMusicStep() {
+    if (musicMuted || !audioContext || !musicGain || audioContext.state !== "running") return;
+
+    const style = getMusicStyle();
+    if (!style) return;
+    const notes = style.mode === "chords"
+      ? style.chords[musicStepIndex % style.chords.length]
+      : [style.notes[musicStepIndex % style.notes.length]];
+    const startTime = audioContext.currentTime;
+    musicStepIndex += 1;
+
+    for (const frequency of notes) {
+      scheduleVoice({
+        frequency,
+        startTime,
+        durationSeconds: style.stepMs / 1000,
+        oscillatorType: style.oscillatorType,
+        attackSeconds: style.attackSeconds,
+        releaseSeconds: style.releaseSeconds,
+        gain: style.gain,
+        destination: musicGain,
+        activeVoices: activeMusicOscillators,
+      });
     }
   }
 
-  function stopMusicPlayback({ resetProgress = false } = {}) {
+  function playGameSound(name) {
+    const effect = CONFIG.audio.effects[name];
+    if (
+      musicMuted
+      || audioVolume === 0
+      || !effect
+      || !audioContext
+      || !effectsGain
+      || audioContext.state !== "running"
+    ) return;
+
+    const startTime = audioContext.currentTime;
+    for (const note of effect.notes) {
+      scheduleVoice({
+        frequency: note.frequency,
+        endFrequency: note.endFrequency,
+        startTime: startTime + note.delaySeconds,
+        durationSeconds: note.durationSeconds,
+        oscillatorType: effect.oscillatorType,
+        attackSeconds: effect.attackSeconds,
+        releaseSeconds: note.durationSeconds,
+        gain: effect.gain,
+        destination: effectsGain,
+        activeVoices: activeEffectOscillators,
+      });
+    }
+  }
+
+  function stopAudioPlayback({ resetProgress = false, silence = true } = {}) {
     if (musicTimer !== null) {
       window.clearInterval(musicTimer);
       musicTimer = null;
@@ -320,21 +493,23 @@ const CONFIG = {
 
     if (audioContext && masterGain) {
       const now = audioContext.currentTime;
-      masterGain.gain.cancelScheduledValues(now);
-      masterGain.gain.setValueAtTime(0, now);
-      for (const oscillator of activeOscillators) oscillator.stop(now);
+      for (const oscillator of activeMusicOscillators) oscillator.stop(now);
+      for (const oscillator of activeEffectOscillators) oscillator.stop(now);
+      if (silence) {
+        masterGain.gain.cancelScheduledValues(now);
+        masterGain.gain.setValueAtTime(0, now);
+      }
     }
 
-    if (resetProgress) chordIndex = 0;
+    if (resetProgress) musicStepIndex = 0;
   }
 
-  async function startAudioFromGesture({ resetProgress = false } = {}) {
-    if (musicMuted || musicUnavailable || musicStartPending) return;
+  async function startAudioFromGesture() {
+    if (musicMuted || musicUnavailable || musicStartPending || musicPaused) return;
     musicRequested = true;
     musicStartPending = true;
 
     try {
-      if (resetProgress) stopMusicPlayback({ resetProgress: true });
       if (!ensureAudioContext()) return;
       if (audioContext.state !== "running") await audioContext.resume();
       if (musicMuted) return;
@@ -343,14 +518,19 @@ const CONFIG = {
         return;
       }
       if (musicTimer !== null) return;
+      const style = getMusicStyle();
+      if (!style) {
+        musicStatus = "Choose an available music style";
+        return;
+      }
 
       const now = audioContext.currentTime;
       masterGain.gain.cancelScheduledValues(now);
-      masterGain.gain.setValueAtTime(0, now);
-      masterGain.gain.linearRampToValueAtTime(CONFIG.audio.outputGain, now + 0.25);
+      masterGain.gain.setValueAtTime(Math.max(0, masterGain.gain.value), now);
+      masterGain.gain.linearRampToValueAtTime(audioVolume, now + 0.25);
       musicStatus = "";
-      scheduleMusicChord();
-      musicTimer = window.setInterval(scheduleMusicChord, CONFIG.audio.chordDurationMs);
+      scheduleMusicStep();
+      musicTimer = window.setInterval(scheduleMusicStep, style.stepMs);
     } catch (error) {
       musicStatus = "Tap the music button to allow audio";
       console.error(musicStatus, error);
@@ -362,13 +542,37 @@ const CONFIG = {
 
   function updateAudioButton() {
     audioButton.setAttribute("aria-pressed", String(musicMuted));
-    audioButton.setAttribute("aria-label", musicMuted ? "Unmute music" : "Mute music");
+    audioButton.setAttribute("aria-label", musicMuted ? "Unmute game audio" : "Mute game audio");
     audioButton.title = musicUnavailable
       ? musicStatus
       : musicMuted
-        ? "Turn music on"
-        : musicStatus || "Turn music off";
+        ? "Turn music and sounds on"
+        : musicStatus || "Mute music and sounds";
     audioButton.classList.toggle("music-unavailable", musicUnavailable);
+  }
+
+  function changeMusicStyle(styleId) {
+    const style = CONFIG.audio.styles.find((candidate) => candidate.id === styleId);
+    if (!style || styleId === musicStyleId) return;
+
+    musicStyleId = styleId;
+    musicStepIndex = 0;
+    announcement.textContent = `${style.name} music selected.`;
+    if (musicRequested && !musicMuted && !musicPaused && phase !== "start") {
+      stopAudioPlayback({ resetProgress: true, silence: false });
+      startAudioFromGesture();
+    }
+  }
+
+  function setAudioVolume(value) {
+    audioVolume = clamp(Number(value) / 100, 0, 1);
+    musicVolumeValue.value = `${Math.round(audioVolume * 100)}%`;
+    if (!masterGain || musicMuted || !audioContext || audioContext.state !== "running") return;
+
+    const now = audioContext.currentTime;
+    masterGain.gain.cancelScheduledValues(now);
+    masterGain.gain.setValueAtTime(masterGain.gain.value, now);
+    masterGain.gain.linearRampToValueAtTime(audioVolume, now + 0.04);
   }
 
   function beginGame() {
@@ -383,6 +587,9 @@ const CONFIG = {
     const memory = CONFIG.memories[index];
     if (!memory) return;
 
+    musicPaused = musicTimer !== null;
+    if (musicPaused) stopAudioPlayback({ silence: false });
+    playGameSound("memory");
     input.left = false;
     input.right = false;
     input.jump = false;
@@ -411,9 +618,12 @@ const CONFIG = {
 
   function continueGame() {
     if (phase !== "memory") return;
+    const resumeMusic = musicPaused && !musicMuted;
+    musicPaused = false;
     setPhase("playing");
     announcement.textContent = "Memory saved. Keep going!";
     activeMemoryIndex = -1;
+    if (resumeMusic) startAudioFromGesture();
     canvas.focus({ preventScroll: true });
   }
 
@@ -436,6 +646,7 @@ const CONFIG = {
 
   function winGame() {
     if (phase !== "playing") return;
+    playGameSound("finale");
     setPhase("win");
     document.getElementById("finale-copy").textContent = CONFIG.loveNote;
     createConfetti();
@@ -445,7 +656,8 @@ const CONFIG = {
 
   function resetGame() {
     const restartMusic = musicRequested && !musicMuted && !musicUnavailable;
-    stopMusicPlayback({ resetProgress: true });
+    stopAudioPlayback({ resetProgress: true });
+    musicPaused = false;
     collectedHearts = 0;
     collectedMemories = 0;
     lastSafePlatform = 0;
@@ -493,6 +705,7 @@ const CONFIG = {
       player.grounded = false;
       coyoteTimer = 0;
       jumpBuffer = 0;
+      playGameSound("jump");
     }
 
     const oldBottom = player.y + playerHeight;
@@ -532,6 +745,7 @@ const CONFIG = {
       if (touchesCollectible(x, y, 22 * scale)) {
         heart.collected = true;
         collectedHearts += 1;
+        playGameSound("collect");
         updateHud();
         announcement.textContent = `A little treasure collected. ${collectedHearts} of ${HEART_TOTAL}.`;
       }
@@ -1269,9 +1483,16 @@ const CONFIG = {
   replayButton.addEventListener("click", resetGame);
   audioButton.addEventListener("click", () => {
     musicMuted = !musicMuted;
-    if (musicMuted) stopMusicPlayback();
+    if (musicMuted) stopAudioPlayback();
+    else if (phase === "memory") musicPaused = true;
     else if (phase !== "start") startAudioFromGesture();
     updateAudioButton();
+  });
+  musicStyleSelect.addEventListener("change", () => {
+    changeMusicStyle(musicStyleSelect.value);
+  });
+  musicVolumeControl.addEventListener("input", () => {
+    setAudioVolume(musicVolumeControl.value);
   });
   document.addEventListener("visibilitychange", () => {
     lastTime = 0;
@@ -1284,6 +1505,9 @@ const CONFIG = {
   window.addEventListener("resize", resizeCanvas);
 
   updateHud();
+  musicStyleSelect.value = musicStyleId;
+  musicVolumeControl.value = String(Math.round(audioVolume * 100));
+  setAudioVolume(musicVolumeControl.value);
   updateAudioButton();
   resizeCanvas();
   initializeParticles();

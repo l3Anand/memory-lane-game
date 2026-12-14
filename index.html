@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f6c6d4">
+    <meta
+      name="description"
+      content="A little pastel platform game about collecting the moments that matter."
+    >
+    <title>Memory Lane</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="game.js" defer></script>
+  </head>
+  <body>
+    <main class="game-shell" aria-label="Memory Lane game">
+      <header class="hud">
+        <div class="game-brand" aria-label="Memory Lane">
+          <span class="brand-heart" aria-hidden="true">♥</span>
+          <span>Memory Lane</span>
+        </div>
+
+        <div class="heart-meter" aria-label="Heart progress">
+          <span class="meter-label">Little treasures</span>
+          <div
+            class="meter-track"
+            role="progressbar"
+            aria-label="Hearts collected"
+            aria-valuemin="0"
+            aria-valuemax="8"
+            aria-valuenow="0"
+            id="heart-progress"
+          >
+            <span class="meter-fill" id="heart-progress-fill"></span>
+          </div>
+        </div>
+
+        <div class="memory-counter" aria-live="polite">
+          <span class="counter-icon" aria-hidden="true">✦</span>
+          <span id="memory-count">0/5</span>
+          <span class="counter-label">memories</span>
+        </div>
+
+        <p class="stage-label">Memory Lane <span>·</span> Stage 1</p>
+
+        <button
+          class="icon-button audio-button"
+          id="audio-toggle"
+          type="button"
+          aria-label="Mute music"
+          aria-pressed="false"
+          title="Toggle music"
+        >
+          <span aria-hidden="true">♫</span>
+        </button>
+      </header>
+
+      <section class="playfield" aria-label="Platform game">
+        <canvas id="game-canvas" tabindex="0" aria-label="Memory Lane game canvas">
+          Your browser does not support HTML Canvas. You can still read the memory cards
+          and game instructions on this page.
+        </canvas>
+
+        <div class="touch-controls" aria-label="Touch controls">
+          <div class="move-controls">
+            <button class="control-button" type="button" data-control="left" aria-label="Move left">
+              <span aria-hidden="true">←</span>
+            </button>
+            <button class="control-button" type="button" data-control="right" aria-label="Move right">
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+          <button class="control-button jump-button" type="button" data-control="jump" aria-label="Jump">
+            <span aria-hidden="true">↑</span>
+            <small>JUMP</small>
+          </button>
+        </div>
+
+        <div class="overlay start-overlay" id="start-screen" role="dialog" aria-modal="true" aria-labelledby="start-title">
+          <div class="start-card">
+            <span class="eyebrow">A tiny adventure, made with love</span>
+            <div class="title-sparkle" aria-hidden="true">✦</div>
+            <h1 id="start-title">Memory Lane</h1>
+            <p class="start-copy">Hop across the clouds and collect little pieces of us.</p>
+            <button class="primary-button" id="start-button" type="button">Tap to Start <span aria-hidden="true">♥</span></button>
+            <p class="control-hint">Move with <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> · Jump with <kbd>Space</kbd></p>
+          </div>
+        </div>
+
+        <div class="overlay memory-overlay" id="memory-screen" role="dialog" aria-modal="true" aria-labelledby="memory-title" hidden>
+          <article class="memory-card">
+            <div class="polaroid">
+              <div class="photo-window">
+                <div class="photo-fallback" id="memory-photo-fallback" aria-hidden="true">
+                  <span class="fallback-sun"></span>
+                  <span class="fallback-hill"></span>
+                  <span class="fallback-heart">♥</span>
+                </div>
+                <img id="memory-photo" alt="">
+              </div>
+              <div class="polaroid-caption">
+                <span class="memory-date" id="memory-date"></span>
+                <h2 id="memory-title"></h2>
+                <p id="memory-caption"></p>
+              </div>
+            </div>
+            <button class="primary-button continue-button" id="continue-button" type="button">Continue <span aria-hidden="true">→</span></button>
+          </article>
+        </div>
+
+        <div class="overlay finale-overlay" id="finale-screen" role="dialog" aria-modal="true" aria-labelledby="finale-title" hidden>
+          <div class="confetti" id="confetti" aria-hidden="true"></div>
+          <div class="finale-card">
+            <span class="finale-heart" aria-hidden="true">♥</span>
+            <p class="eyebrow">You made it all the way</p>
+            <h2 id="finale-title">Every road leads back to you.</h2>
+            <p class="finale-copy" id="finale-copy"></p>
+            <button class="primary-button" id="replay-button" type="button">Play again <span aria-hidden="true">↻</span></button>
+          </div>
+        </div>
+
+        <p class="screen-reader-only" id="game-announcement" aria-live="polite"></p>
+      </section>
+
+      <footer class="game-footer">
+        <span>Find the glowing memories and follow the little lights.</span>
+        <span class="footer-controls">← → move <span aria-hidden="true">·</span> Space jump</span>
+      </footer>
+    </main>
+  </body>
+</html>

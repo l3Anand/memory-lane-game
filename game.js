@@ -11,7 +11,9 @@ const CONFIG = {
   },
   audio: {
     defaultStyle: "calm",
-    defaultVolume: 0.65,
+    defaultVolume: 1.1,
+    maxVolume: 1.8,
+    autoTransitionSeconds: 0.35,
     // Every style and effect is synthesized locally with the Web Audio API.
     styles: [
       {
@@ -28,7 +30,7 @@ const CONFIG = {
         oscillatorType: "sine",
         attackSeconds: 0.8,
         releaseSeconds: 3.8,
-        gain: 0.03,
+        gain: 0.045,
       },
       {
         id: "dreamy",
@@ -42,7 +44,7 @@ const CONFIG = {
         oscillatorType: "triangle",
         attackSeconds: 0.025,
         releaseSeconds: 0.62,
-        gain: 0.028,
+        gain: 0.04,
       },
       {
         id: "upbeat",
@@ -56,13 +58,13 @@ const CONFIG = {
         oscillatorType: "triangle",
         attackSeconds: 0.012,
         releaseSeconds: 0.34,
-        gain: 0.024,
+        gain: 0.036,
       },
     ],
     effects: {
       jump: {
         oscillatorType: "sine",
-        gain: 0.05,
+        gain: 0.07,
         attackSeconds: 0.012,
         notes: [{
           frequency: 330.0,
@@ -73,7 +75,7 @@ const CONFIG = {
       },
       collect: {
         oscillatorType: "sine",
-        gain: 0.055,
+        gain: 0.075,
         attackSeconds: 0.012,
         notes: [
           { frequency: 659.25, delaySeconds: 0, durationSeconds: 0.17 },
@@ -82,7 +84,7 @@ const CONFIG = {
       },
       memory: {
         oscillatorType: "sine",
-        gain: 0.05,
+        gain: 0.07,
         attackSeconds: 0.025,
         notes: [
           { frequency: 523.25, delaySeconds: 0, durationSeconds: 0.28 },
@@ -92,7 +94,7 @@ const CONFIG = {
       },
       finale: {
         oscillatorType: "triangle",
-        gain: 0.045,
+        gain: 0.065,
         attackSeconds: 0.018,
         notes: [
           { frequency: 523.25, delaySeconds: 0, durationSeconds: 0.22 },
@@ -226,13 +228,17 @@ const CONFIG = {
   let musicStartPending = false;
   let musicPaused = false;
   let musicStyleId = CONFIG.audio.defaultStyle;
+  let playingMusicStyleId = CONFIG.audio.defaultStyle;
   let audioVolume = CONFIG.audio.defaultVolume;
   let audioContext = null;
   let masterGain = null;
   let musicGain = null;
+  let musicGainLevel = 1;
   let effectsGain = null;
   let musicTimer = null;
   let musicStepIndex = 0;
+  let pendingAutoStyleId = null;
+  let pendingAutoNoteScheduled = false;
   const activeMusicOscillators = new Set();
   const activeEffectOscillators = new Set();
   let confettiBuilt = false;
@@ -346,8 +352,8 @@ const CONFIG = {
     touchControls.inert = nextPhase !== "playing";
   }
 
-  function getMusicStyle() {
-    return CONFIG.audio.styles.find((style) => style.id === musicStyleId);
+  function getMusicStyle(styleId = playingMusicStyleId) {
+    return CONFIG.audio.styles.find((style) => style.id === styleId);
   }
 
   function ensureAudioContext() {
@@ -366,15 +372,23 @@ const CONFIG = {
       const output = createdContext.createGain();
       const musicOutput = createdContext.createGain();
       const effectsOutput = createdContext.createGain();
+      const compressor = createdContext.createDynamicsCompressor();
       output.gain.value = 0;
       musicOutput.gain.value = 1;
       effectsOutput.gain.value = 1;
+      compressor.threshold.value = -8;
+      compressor.knee.value = 6;
+      compressor.ratio.value = 12;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.18;
       musicOutput.connect(output);
       effectsOutput.connect(output);
-      output.connect(createdContext.destination);
+      output.connect(compressor);
+      compressor.connect(createdContext.destination);
       audioContext = createdContext;
       masterGain = output;
       musicGain = musicOutput;
+      musicGainLevel = 1;
       effectsGain = effectsOutput;
       musicUnavailable = false;
       musicStatus = "";
@@ -434,19 +448,72 @@ const CONFIG = {
   function scheduleMusicStep() {
     if (musicMuted || !audioContext || !musicGain || audioContext.state !== "running") return;
 
-    const style = getMusicStyle();
+    let style = getMusicStyle();
     if (!style) return;
+    const phraseLength = style.mode === "chords" ? style.chords.length : style.notes.length;
+    let changedStyle = false;
+    if (musicStyleId === "auto" && musicStepIndex >= phraseLength) {
+      const currentIndex = CONFIG.audio.styles.findIndex((candidate) => candidate.id === playingMusicStyleId);
+      playingMusicStyleId = pendingAutoStyleId
+        || CONFIG.audio.styles[(currentIndex + 1) % CONFIG.audio.styles.length].id;
+      musicStepIndex = pendingAutoNoteScheduled ? 1 : 0;
+      pendingAutoStyleId = null;
+      pendingAutoNoteScheduled = false;
+      style = getMusicStyle();
+      changedStyle = true;
+
+      if (musicTimer !== null) {
+        window.clearInterval(musicTimer);
+        musicTimer = null;
+      }
+
+      const now = audioContext.currentTime;
+      musicGain.gain.cancelScheduledValues(now);
+      musicGain.gain.setValueAtTime(musicGainLevel, now);
+      musicGain.gain.linearRampToValueAtTime(1, now + CONFIG.audio.autoTransitionSeconds);
+      musicGainLevel = 1;
+    }
+
     const notes = style.mode === "chords"
       ? style.chords[musicStepIndex % style.chords.length]
       : [style.notes[musicStepIndex % style.notes.length]];
     const startTime = audioContext.currentTime;
+    const stepDuration = style.stepMs / 1000;
+    const isLastStep = musicStyleId === "auto" && musicStepIndex === phraseLength - 1;
+    if (isLastStep) {
+      const nextStyleIndex = CONFIG.audio.styles.findIndex((candidate) => candidate.id === playingMusicStyleId);
+      const nextStyle = CONFIG.audio.styles[(nextStyleIndex + 1) % CONFIG.audio.styles.length];
+      const transitionSeconds = CONFIG.audio.autoTransitionSeconds;
+      const fadeStart = startTime + Math.max(0, stepDuration - transitionSeconds);
+      const currentGain = musicGainLevel;
+      const nextNotes = nextStyle.mode === "chords" ? nextStyle.chords[0] : [nextStyle.notes[0]];
+      musicGain.gain.cancelScheduledValues(startTime);
+      musicGain.gain.setValueAtTime(currentGain, startTime);
+      musicGainLevel = currentGain * 0.65;
+      musicGain.gain.linearRampToValueAtTime(musicGainLevel, fadeStart + transitionSeconds);
+      pendingAutoStyleId = nextStyle.id;
+      pendingAutoNoteScheduled = true;
+      for (const frequency of nextNotes) {
+        scheduleVoice({
+          frequency,
+          startTime: fadeStart,
+          durationSeconds: transitionSeconds + 0.15,
+          oscillatorType: nextStyle.oscillatorType,
+          attackSeconds: Math.min(nextStyle.attackSeconds, transitionSeconds * 0.5),
+          releaseSeconds: transitionSeconds + 0.15,
+          gain: nextStyle.gain,
+          destination: musicGain,
+          activeVoices: activeMusicOscillators,
+        });
+      }
+    }
     musicStepIndex += 1;
 
     for (const frequency of notes) {
       scheduleVoice({
         frequency,
         startTime,
-        durationSeconds: style.stepMs / 1000,
+        durationSeconds: stepDuration,
         oscillatorType: style.oscillatorType,
         attackSeconds: style.attackSeconds,
         releaseSeconds: style.releaseSeconds,
@@ -455,6 +522,8 @@ const CONFIG = {
         activeVoices: activeMusicOscillators,
       });
     }
+
+    if (changedStyle) musicTimer = window.setInterval(scheduleMusicStep, style.stepMs);
   }
 
   function playGameSound(name) {
@@ -501,7 +570,11 @@ const CONFIG = {
       }
     }
 
-    if (resetProgress) musicStepIndex = 0;
+    if (resetProgress) {
+      musicStepIndex = 0;
+      pendingAutoStyleId = null;
+    }
+    pendingAutoNoteScheduled = false;
   }
 
   async function startAudioFromGesture() {
@@ -528,6 +601,10 @@ const CONFIG = {
       masterGain.gain.cancelScheduledValues(now);
       masterGain.gain.setValueAtTime(Math.max(0, masterGain.gain.value), now);
       masterGain.gain.linearRampToValueAtTime(audioVolume, now + 0.25);
+      musicGain.gain.cancelScheduledValues(now);
+      musicGain.gain.setValueAtTime(musicGainLevel, now);
+      musicGain.gain.linearRampToValueAtTime(1, now + 0.25);
+      musicGainLevel = 1;
       musicStatus = "";
       scheduleMusicStep();
       musicTimer = window.setInterval(scheduleMusicStep, style.stepMs);
@@ -552,12 +629,18 @@ const CONFIG = {
   }
 
   function changeMusicStyle(styleId) {
-    const style = CONFIG.audio.styles.find((candidate) => candidate.id === styleId);
-    if (!style || styleId === musicStyleId) return;
+    const isAuto = styleId === "auto";
+    const style = isAuto
+      ? getMusicStyle()
+      : CONFIG.audio.styles.find((candidate) => candidate.id === styleId);
+    if ((!style && !isAuto) || styleId === musicStyleId) return;
 
     musicStyleId = styleId;
+    if (!isAuto) playingMusicStyleId = styleId;
     musicStepIndex = 0;
-    announcement.textContent = `${style.name} music selected.`;
+    announcement.textContent = isAuto
+      ? `Auto music mode selected. Calm, Dreamy, and Upbeat will take turns.`
+      : `${style.name} music selected.`;
     if (musicRequested && !musicMuted && !musicPaused && phase !== "start") {
       stopAudioPlayback({ resetProgress: true, silence: false });
       startAudioFromGesture();
@@ -565,7 +648,7 @@ const CONFIG = {
   }
 
   function setAudioVolume(value) {
-    audioVolume = clamp(Number(value) / 100, 0, 1);
+    audioVolume = clamp(Number(value) / 100, 0, CONFIG.audio.maxVolume);
     musicVolumeValue.value = `${Math.round(audioVolume * 100)}%`;
     if (!masterGain || musicMuted || !audioContext || audioContext.state !== "running") return;
 
@@ -657,6 +740,7 @@ const CONFIG = {
   function resetGame() {
     const restartMusic = musicRequested && !musicMuted && !musicUnavailable;
     stopAudioPlayback({ resetProgress: true });
+    if (musicStyleId === "auto") playingMusicStyleId = CONFIG.audio.defaultStyle;
     musicPaused = false;
     collectedHearts = 0;
     collectedMemories = 0;

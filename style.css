@@ -159,11 +159,6 @@ canvas:focus-visible {
   white-space: nowrap;
 }
 
-.stage-label span {
-  padding: 0 3px;
-  color: #d78da7;
-}
-
 .icon-button {
   display: grid;
   width: 42px;
@@ -328,6 +323,10 @@ canvas:focus-visible {
   color: #9a8195;
   font-size: 11px;
   line-height: 1.7;
+}
+
+.touch-hint {
+  display: none;
 }
 
 kbd {
@@ -603,6 +602,14 @@ kbd {
   .touch-controls {
     display: flex;
   }
+
+  .keyboard-hint {
+    display: none;
+  }
+
+  .touch-hint {
+    display: inline;
+  }
 }
 
 @media (max-width: 650px) {
@@ -654,10 +661,16 @@ kbd {
   }
 
   .stage-label {
-    display: none;
+    display: block;
+    order: 4;
+    flex: 0 0 100%;
+    margin-top: 1px;
+    font-size: 11px;
+    line-height: 1;
   }
 
   .audio-button {
+    order: 3;
     width: 37px;
     height: 37px;
     margin-left: auto;

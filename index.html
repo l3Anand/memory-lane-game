@@ -41,7 +41,7 @@
           <span class="counter-label">memories</span>
         </div>
 
-        <p class="stage-label">Memory Lane <span>·</span> Stage 1</p>
+        <p class="stage-label">Memory Lane: Stage 1</p>
 
         <button
           class="icon-button audio-button"
@@ -61,7 +61,7 @@
           and game instructions on this page.
         </canvas>
 
-        <div class="touch-controls" aria-label="Touch controls">
+        <div class="touch-controls" id="touch-controls" role="group" aria-label="Touch controls" inert>
           <div class="move-controls">
             <button class="control-button" type="button" data-control="left" aria-label="Move left">
               <span aria-hidden="true">←</span>
@@ -82,8 +82,11 @@
             <div class="title-sparkle" aria-hidden="true">✦</div>
             <h1 id="start-title">Memory Lane</h1>
             <p class="start-copy">Hop across the clouds and collect little pieces of us.</p>
-            <button class="primary-button" id="start-button" type="button">Tap to Start <span aria-hidden="true">♥</span></button>
-            <p class="control-hint">Move with <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> · Jump with <kbd>Space</kbd></p>
+            <button class="primary-button" id="start-button" type="button" autofocus>Tap to Start <span aria-hidden="true">♥</span></button>
+            <p class="control-hint">
+              <span class="keyboard-hint">Move with <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> · Jump with <kbd>Space</kbd></span>
+              <span class="touch-hint">Tap Start, then use the left/right buttons and Jump.</span>
+            </p>
           </div>
         </div>
 

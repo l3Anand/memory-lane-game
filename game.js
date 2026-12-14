@@ -76,6 +76,7 @@ const CONFIG = {
   const startScreen = document.getElementById("start-screen");
   const memoryScreen = document.getElementById("memory-screen");
   const finaleScreen = document.getElementById("finale-screen");
+  const touchControls = document.getElementById("touch-controls");
   const memoryPhoto = document.getElementById("memory-photo");
   const memoryPhotoFallback = document.getElementById("memory-photo-fallback");
   const audioButton = document.getElementById("audio-toggle");
@@ -252,6 +253,7 @@ const CONFIG = {
     startScreen.hidden = nextPhase !== "start";
     memoryScreen.hidden = nextPhase !== "memory";
     finaleScreen.hidden = nextPhase !== "win";
+    touchControls.inert = nextPhase !== "playing";
   }
 
   function ensureAudioContext() {
